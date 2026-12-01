@@ -1,0 +1,35 @@
+{
+  "channel": "dry_run",
+  "sources": [
+    "property",
+    "megaskip"
+  ],
+  "blocks": [
+    {
+      "name": "Arthur Court",
+      "uprn": "100022624484",
+      "group_label": "Arthur Court residents (pilot group)"
+    }
+  ],
+  "community_label": "All Doddington/Rollo groups",
+  "groups": {
+    "building:Arthur Court": "",
+    "community:doddington": []
+  },
+  "skip_keywords": [
+    "Doddington",
+    "Arthur",
+    "Palmerston",
+    "Lucas",
+    "Turpin",
+    "Cromwell",
+    "Kennard",
+    "Youngs",
+    "St George",
+    "Rollo",
+    "Pountney"
+  ],
+  "send_reminders": true,
+  "send_completed": true,
+  "signature": "\u2014 Doddington & Rollo Residents' Association"
+}

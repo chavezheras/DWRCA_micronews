@@ -1,0 +1,13 @@
+# Every 30 minutes, 07:30–18:30 (collections complete in daytime;
+# no late-night messages). Persistent=true means a missed tick while
+# the Pi was off runs once on boot — nothing is lost, just delayed.
+
+[Unit]
+Description=Run the Doddington microinfo watcher
+
+[Timer]
+OnCalendar=*-*-* 07:30-18:30/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

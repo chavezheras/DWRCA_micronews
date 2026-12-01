@@ -1,0 +1,19 @@
+# Doddington microinfo — WhatsApp sender daemon
+# Holds the bot number's linked-device session on the Raspberry Pi.
+# Adjust User/WorkingDirectory to the actual install location.
+
+[Unit]
+Description=Doddington microinfo WhatsApp sender
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bot
+WorkingDirectory=/home/bot/microinfo/sender
+ExecStart=/usr/bin/node index.js
+Environment=CHROMIUM_PATH=/usr/bin/chromium
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

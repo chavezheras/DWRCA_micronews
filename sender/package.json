@@ -1,0 +1,15 @@
+{
+  "name": "doddington-microinfo-sender",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WhatsApp sender daemon for the Doddington microinfo service",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "groups": "node index.js --list-groups"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "whatsapp-web.js": "^1.26.1"
+  }
+}

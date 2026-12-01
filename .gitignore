@@ -1,0 +1,15 @@
+# Generated state — safe to delete, never commit
+state.json
+logs/
+outbox/
+sent/
+failed/
+stale/
+
+# Python
+__pycache__/
+*.pyc
+
+# WhatsApp session (the crown jewel) and node deps — NEVER in git
+sender/auth/
+sender/node_modules/
