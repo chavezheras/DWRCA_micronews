@@ -1,15 +1,15 @@
-# Doddington microinfo — WhatsApp sender daemon
+# DWRCA micronews — WhatsApp sender daemon
 # Holds the bot number's linked-device session on the Raspberry Pi.
 # Adjust User/WorkingDirectory to the actual install location.
 
 [Unit]
-Description=Doddington microinfo WhatsApp sender
+Description=DWRCA micronews WhatsApp sender
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=bot
-WorkingDirectory=/home/bot/microinfo/sender
+WorkingDirectory=/home/bot/DWRCA_micronews/sender
 ExecStart=/usr/bin/node index.js
 Environment=CHROMIUM_PATH=/usr/bin/chromium
 Restart=always

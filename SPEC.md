@@ -1,4 +1,4 @@
-# Doddington micro-info service
+# DWRCA Micronews
 
 **Scope & design — pilot: rubbish collections + mega skip days**
 Status: data pipeline working (dry-run), tested live 1 Dec 2026. WhatsApp delivery pending.
@@ -222,11 +222,11 @@ log out the Raspberry Pi. One tap disconnects the bot, no matter what.
 
 **Units** (in `ops/` and `sender/`; adjust paths/user to the actual install):
 
-- `microinfo-watch.timer` — runs `watch.py` every 30 min, 07:30–18:30
+- `dwrca-micronews-watch.timer` — runs `watch.py` every 30 min, 07:30–18:30
   (`Persistent=true`: a missed tick while the Pi was off runs on boot —
   **outages delay messages, never lose them**, because the pipeline is
   stateful pull).
-- `microinfo-wa-sender.service` — the Node daemon, `Restart=always`.
+- `dwrca-micronews-wa-sender.service` — the Node daemon, `Restart=always`.
 
 **Isolation checklist for a bot living on a home network:**
 
@@ -329,14 +329,14 @@ protection, audit lines.
 3. Add the bot number to each Doddington/Rollo group (one-time admin task
    per group — the group admins do it).
 4. On the Pi: install Node 18+, `apt install chromium`, copy the repo to
-   `/home/bot/microinfo`, `cd sender && npm install`.
+   `/home/bot/DWRCA_micronews`, `cd sender && npm install`.
 5. `npm start` → scan the QR from the bot phone.
 6. `npm run groups` → fill `config.json → groups` with the real group IDs
    (cross-check the names — a group ID in the wrong slot is the only real
    misconfiguration risk in this system).
 7. Set `"channel": "whatsapp"` in `config.json`.
 8. Install the systemd units (`ops/`, `sender/`), `systemctl enable
-   microinfo-watch.timer microinfo-wa-sender`.
+   dwrca-micronews-watch.timer dwrca-micronews-wa-sender`.
 9. One test message into Arthur Court's group; then it's live.
 
 **Ongoing:** ~10 min/week.
@@ -344,7 +344,7 @@ protection, audit lines.
 ## File layout
 
 ```
-microinfo/
+DWRCA_micronews/
   watch.py          entry point: python3 watch.py [--no-save|--verbose|--source=…|--channel=…]
   config.json       blocks (UPRN + group label), groups (target → group ID(s)),
                     skip keywords, toggles, channel
@@ -362,8 +362,8 @@ microinfo/
     index.js        WhatsApp sender daemon (linked device, drains outbox/)
     package.json    one dependency tree (whatsapp-web.js + qrcode)
     auth/           the session — crown jewel, chmod 700, never back up
-    microinfo-wa-sender.service
+    dwrca-micronews-wa-sender.service
   ops/
-    microinfo-watch.service / microinfo-watch.timer
+    dwrca-micronews-watch.service / dwrca-micronews-watch.timer
   SPEC.md           this document
 ```

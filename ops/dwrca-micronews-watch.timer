@@ -3,7 +3,7 @@
 # the Pi was off runs once on boot — nothing is lost, just delayed.
 
 [Unit]
-Description=Run the Doddington microinfo watcher
+Description=Run the DWRCA micronews watcher
 
 [Timer]
 OnCalendar=*-*-* 07:30-18:30/30

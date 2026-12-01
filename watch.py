@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Doddington microinfo service — entry point.
+"""DWRCA micronews service — entry point.
 
 Pulls council info (rubbish collections per building, mega skip days),
 detects changes, and pushes plain-language messages to the right

@@ -1,4 +1,4 @@
-"""Doddington microinfo service — pilot (rubbish collections + mega skips).
+"""DWRCA micronews service — pilot (rubbish collections + mega skips).
 
 Architecture (see SPEC.md):
     sources -> rules -> channels

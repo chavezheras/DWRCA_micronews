@@ -1,4 +1,4 @@
-# DWRCA Microinfo
+# DWRCA Micronews
 
 A surgical micro-info service for the Doddington & Rollo Residents'
 Association (Wandsworth): pulls published info from

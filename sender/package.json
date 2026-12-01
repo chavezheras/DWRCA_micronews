@@ -1,8 +1,8 @@
 {
-  "name": "doddington-microinfo-sender",
+  "name": "dwrca-micronews-sender",
   "version": "0.1.0",
   "private": true,
-  "description": "WhatsApp sender daemon for the Doddington microinfo service",
+  "description": "WhatsApp sender daemon for the DWRCA micronews service",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

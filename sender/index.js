@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Doddington microinfo — WhatsApp sender daemon.
+ * DWRCA micronews — WhatsApp sender daemon.
  *
  * Holds the bot number's linked-device session and delivers queued
  * events from ../outbox/ to their groups. The Python watcher (watch.py)
@@ -15,7 +15,7 @@
  * List the groups this number can see (to fill config.json "groups"):
  *   npm run groups
  *
- * Production: run under systemd, see microinfo-wa-sender.service.
+ * Production: run under systemd, see dwrca-micronews-wa-sender.service.
  */
 "use strict";
 
