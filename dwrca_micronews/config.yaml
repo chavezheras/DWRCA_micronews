@@ -11,5 +11,9 @@ ports:
   "18765/tcp": 18765
 options:
   arthur_court_group: ""
+  ping_number: ""
+  ping_text: ""
 schema:
   arthur_court_group: str
+  ping_number: str
+  ping_text: str

@@ -54,6 +54,13 @@ group = str(opts.get("arthur_court_group", "")).strip()
 if group:
     cfg.setdefault("groups", {})["building:Arthur Court"] = group
 
+# ping_number / ping_text: the sender's one-shot "session ready"
+# confirmation (also the one-off test hook); empty = disabled.
+for key in ("ping_number", "ping_text"):
+    val = str(opts.get(key, "")).strip()
+    if val:
+        cfg[key] = val
+
 # This app exists to deliver; never fall back to dry-run in production.
 cfg["channel"] = "whatsapp"
 cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")

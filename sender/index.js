@@ -148,6 +148,42 @@ let ready = false;
 let lastQr = null; // latest raw QR payload while pairing (null once linked)
 let groupsSeen = [];
 
+// Options live in the (entrypoint-merged) config.json; read once at start —
+// options apply on app restart, same as the Python side.
+function loadConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, "config.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+const CFG = loadConfig();
+
+// Ready ping: when the session first becomes ready in this process run
+// (after pairing, after a reboot, after any restart) send one short
+// confirmation to the operator number, if configured. Network
+// reconnects within a run do NOT re-ping; a failed ping retries on the
+// next ready transition. This is also the operator's one-off test hook:
+// set ping_text in the app options to send any test message on restart.
+let pingSent = false;
+async function sendReadyPing(s) {
+  if (pingSent) return;
+  const raw = String(CFG.ping_number || "").replace(/[^0-9]/g, "");
+  if (!raw) return;
+  pingSent = true;
+  const jid = `${raw}@s.whatsapp.net`;
+  const text =
+    String(CFG.ping_text || "").trim() ||
+    `🧪 DWRCA app — session ready\n\nThe RA info bot is linked and the app\nis ready to send. One-off confirmation ping.\n\n${CFG.signature || "— Automated message from DWRCA Bot"}`;
+  try {
+    await s.sendMessage(jid, { text });
+    log(`ready-ping sent | ${jid}`);
+  } catch (err) {
+    pingSent = false; // allow a retry on the next ready transition
+    log(`ready-ping FAILED | ${String(err.message).slice(0, 200)}`);
+  }
+}
+
 // Optional self-refreshing pairing page (set QR_HTTP_PORT, e.g. in the
 // Supervisor app). Solves the QR-expiry race: the image on screen is always
 // the code the server is currently waiting for, so a pre-pointed camera
@@ -244,6 +280,7 @@ buildSocket((update) => {
         } catch (e) {
           log("group listing failed: " + String(e.message).slice(0, 120));
         }
+        await sendReadyPing(s);
       }, 5000);
     }
   });

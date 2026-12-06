@@ -61,6 +61,11 @@ in the app's data directory — no shell needed.
 - **Set the group** — App options → `arthur_court_group` = the group
   JID (it appears in `logs/sender.log` as `group visible | …`), then
   restart the app. Options apply on restart by design.
+- **Ready ping / one-off test** — App options → `ping_number` = the
+  operator's WhatsApp number. Whenever the session first becomes ready
+  in a process run (pairing, reboot, restart), the sender sends one
+  short confirmation there. `ping_text` overrides the text, so any
+  one-off test message can be sent: set it, restart, clear it.
 - **Update** — bump `version` in `dwrca_micronews/config.yaml`,
   `docker buildx build --platform linux/arm64 -t
   ghcr.io/chavezheras/dwrca-micronews:<version> -f dwrca_micronews/Dockerfile .`
