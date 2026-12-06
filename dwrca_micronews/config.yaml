@@ -6,7 +6,7 @@ url: "https://github.com/chavezheras/DWRCA_micronews"
 arch:
   - aarch64
 image: "ghcr.io/chavezheras/dwrca-micronews"
-boot: true
+boot: auto
 ports:
   "18765/tcp": 18765
 options:
