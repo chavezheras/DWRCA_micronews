@@ -349,6 +349,19 @@ port 18765 (LAN only):
 - `POST /wipe-auth` — clear the saved session; the process restarts
   and presents a fresh QR (forced re-pairing without the phone).
 
+**Exposure control (settled 6 Dec 2026):** the home network is
+dual-stack with a global IPv6, so the published port cannot be
+assumed LAN-only, and HAOS core-ssh has no firewall tools. The sender
+therefore gates its own surface: while the session is **linked**,
+only the PII-free `GET /state` is served; the pairing page, `/logs`
+(which carries phone numbers) and `/wipe-auth` (which can force a
+session wipe, resurfacing a scannable QR) are 404. They come back
+automatically whenever the box is **unlinked** (pairing, or a
+killed/evicted session) — exactly when the QR must be reachable — and
+on demand via the app option `diagnostics: "on"` (applies on
+restart). Steady state on the public internet: a health JSON with no
+personal data, nothing actionable.
+
 **Isolation checklist for a bot living on a home network:**
 
 - **Container isolation:** the app is its own container with its own

@@ -61,6 +61,12 @@ into it is the sender's HTTP endpoints below.
   `GET …/logs` (tail of the sender log).
 - **Forced re-pairing** — `curl -X POST http://192.168.1.64:18765/wipe-auth`
   (clears the session, the app resurfaces a fresh QR).
+- **Exposure control:** the home network has a global IPv6, so the
+  published port is not assumed LAN-only. While the session is
+  *linked*, only the PII-free `/state` is served; the page, `/logs`
+  and `/wipe-auth` are 404 — they return automatically while the box
+  is *unlinked* (a QR must be reachable then), or set the app option
+  `diagnostics` to `on` and restart to keep them while linked.
 - **Logs** — `logs/sender.log` (WhatsApp), `logs/watch.log` (runs),
   `logs/runs.log` (audit).
 - **Health** — HA → Settings → Apps → DWRCA Micronews (running/stopped,

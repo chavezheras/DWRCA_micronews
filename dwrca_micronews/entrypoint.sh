@@ -56,8 +56,8 @@ def dests(raw):
     Commas / whitespace separate several destinations (shadow test on
     personal numbers, or several groups per audience later). A value
     without a JID suffix is a phone number: it is normalized to the
-    personal-number form, so `447943389775` and
-    `447943389775@s.whatsapp.net` are equivalent.
+    personal-number form, so `447XXXXXXXXX` and
+    `447XXXXXXXXX@s.whatsapp.net` are equivalent.
     """
     out = []
     for part in re.split(r"[,\s]+", str(raw).strip()):
@@ -92,6 +92,15 @@ for key in ("ping_number", "ping_text"):
         cfg[key] = val
     else:
         cfg.pop(key, None)
+
+# diagnostics: "on" keeps the sender's full surface (QR page, /logs,
+# /wipe-auth) available while the session is linked; empty (the default)
+# serves only the PII-free /state once linked.
+diag = str(opts.get("diagnostics", "")).strip().lower()
+if diag == "on":
+    cfg["diagnostics"] = "on"
+else:
+    cfg.pop("diagnostics", None)
 
 # This app exists to deliver; never fall back to dry-run in production.
 cfg["channel"] = "whatsapp"

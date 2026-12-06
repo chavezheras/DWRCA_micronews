@@ -1,7 +1,7 @@
 name: "DWRCA Micronews"
 slug: "dwrca_micronews"
 description: "Plain-language council info (bin collections, mega skip days) pushed to per-building WhatsApp groups — Doddington & Rollo RA pilot"
-version: "1.0.3"
+version: "1.0.4"
 url: "https://github.com/chavezheras/DWRCA_micronews"
 arch:
   - aarch64
@@ -14,8 +14,10 @@ options:
   doddington_group: ""
   ping_number: ""
   ping_text: ""
+  diagnostics: ""
 schema:
   arthur_court_group: str
   doddington_group: str
   ping_number: str
   ping_text: str
+  diagnostics: str

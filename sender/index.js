@@ -183,6 +183,19 @@ function loadConfig() {
 }
 const CFG = loadConfig();
 
+// Exposure control. The full surface (QR page, /logs tail, /wipe-auth) is
+// served only while the box is UNLINKED — that is exactly when a QR needs
+// to be reachable (pairing, or a killed/evicted session resurfacing a QR)
+// — or when the operator explicitly sets the app option `diagnostics`
+// to "on" (applies on restart). Steady state (linked, diagnostics off):
+// only the PII-free /state is reachable, so nothing sensitive — the QR,
+// the log tail with phone numbers, the session-wipe endpoint — is ever
+// exposed to the public internet.
+function diagnosticsOn() {
+  if (!fs.existsSync(path.join(AUTH, "creds.json"))) return true;
+  return CFG.diagnostics === "on";
+}
+
 // Ready ping: when the session first becomes ready in this process run
 // (after pairing, after a reboot, after any restart) send one short
 // confirmation to the operator number, if configured. Network
@@ -256,14 +269,9 @@ function startQrServer() {
   if (!Number.isInteger(port) || port <= 0) return;
   http.createServer((req, res) => {
     const url = (req.url || "").split("?")[0];
-    if (url === "/qr.png") {
-      if (!lastQr) { res.writeHead(404); res.end(); return; }
-      QRCode.toBuffer(lastQr, { width: 420, margin: 2 }, (err, buf) => {
-        if (err) { res.writeHead(500); res.end(); return; }
-        res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
-        res.end(buf);
-      });
-    } else if (url === "/state") {
+    if (url === "/state") {
+      // Always reachable: the health surface. No PII — status, counters,
+      // group JIDs only.
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
         qr: Boolean(lastQr),
@@ -279,6 +287,22 @@ function startQrServer() {
         qrPresented: DIAG.qrPresented,
         credsUpdates: DIAG.credsUpdates,
       }));
+      return;
+    }
+    // Everything below carries the QR, phone numbers in the log, or can
+    // wipe the session: served only while unlinked or with diagnostics on.
+    if (!diagnosticsOn()) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("not found");
+      return;
+    }
+    if (url === "/qr.png") {
+      if (!lastQr) { res.writeHead(404); res.end(); return; }
+      QRCode.toBuffer(lastQr, { width: 420, margin: 2 }, (err, buf) => {
+        if (err) { res.writeHead(500); res.end(); return; }
+        res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
+        res.end(buf);
+      });
     } else if (url === "/logs") {
       // Tail of the sender's own log (this box has no shell; the QR page
       // shows the last few lines so a failed pairing can be read in the
