@@ -84,10 +84,17 @@ async function buildSocket(onEvent) {
     syncFullHistory: false,
   });
   sock.ev.on("creds.update", saveCreds);
+  // Every creds.update is a step in the handshake; the count shows how far
+  // a failed pairing got (diagnostics on the QR page and in /logs).
+  sock.ev.on("creds.update", () => {
+    DIAG.credsUpdates++;
+    log(`handshake: creds updated (#${DIAG.credsUpdates})`);
+  });
   sock.ev.on("connection.update", (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      log("waiting for QR scan (bot phone: WhatsApp > Linked devices > Link a device)");
+      DIAG.qrPresented++;
+      log(`QR presented (#${DIAG.qrPresented}) — waiting for scan (bot phone: WhatsApp > Linked devices > Link a device)`);
       QRCode.toString(qr, { width: 80, small: true })
         .then((t) => console.log(t))
         .catch(() => {});
@@ -97,6 +104,7 @@ async function buildSocket(onEvent) {
     }
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
+      DIAG.lastClose = code;
       if (code === DisconnectReason.loggedOut) {
         // Device was explicitly removed (phone > Linked devices > log out).
         // The saved session is dead: wipe it so the next start shows a fresh QR.
@@ -104,8 +112,20 @@ async function buildSocket(onEvent) {
         fs.rmSync(AUTH, { recursive: true, force: true });
         process.exit(2);
       }
-      log(`connection closed (code=${code}); Baileys will retry`);
+      if (code === DisconnectReason.connectionReplaced) {
+        // Another client is running this exact session (an old linked device
+        // that was never logged out). One clean device at a time: wipe the
+        // session and show a fresh QR.
+        log("connection replaced — another device holds this session; wiping, will show a new QR");
+        fs.rmSync(AUTH, { recursive: true, force: true });
+        process.exit(2);
+      }
+      // v7 sockets are one-shot: this close destroys the socket and the
+      // library reconnects nothing. The daemon's connection loop (below)
+      // builds the replacement.
+      log(`connection closed (code=${code}); daemon will rebuild the socket`);
     }
+    if (connection) DIAG.conn = connection;
     onEvent?.(update);
   });
   return sock;
@@ -147,6 +167,10 @@ let sock = null;
 let ready = false;
 let lastQr = null; // latest raw QR payload while pairing (null once linked)
 let groupsSeen = [];
+
+// Diagnostics surfaced on the QR page (/state) and as a log tail (/logs) so
+// a failed pairing can be read without a shell on the box.
+const DIAG = { conn: "starting", lastClose: null, qrPresented: 0, credsUpdates: 0 };
 
 // Options live in the (entrypoint-merged) config.json; read once at start —
 // options apply on app restart, same as the Python side.
@@ -200,6 +224,7 @@ const QR_PAGE = `<!doctype html>
   #status{font-size:15px;color:#9ad;min-height:1.2em}
   img{width:380px;height:380px;background:#fff;padding:10px;border-radius:8px}
   #groups{font-size:13px;color:#8b8;max-width:520px;text-align:center}
+  #log{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#99a;max-width:640px;text-align:left;white-space:pre-wrap;margin:0}
 </style>
 </head>
 <body>
@@ -207,14 +232,18 @@ const QR_PAGE = `<!doctype html>
   <div id="status">waiting for QR&hellip;</div>
   <img id="q" alt="QR" style="display:none">
   <div id="groups"></div>
+  <pre id="log"></pre>
   <script>
-    const img=document.getElementById('q'), st=document.getElementById('status'), gr=document.getElementById('groups');
+    const img=document.getElementById('q'), st=document.getElementById('status'), gr=document.getElementById('groups'), lg=document.getElementById('log');
     function tick(){
       img.src='/qr.png?t='+Date.now();
       fetch('/state').then(r=>r.json()).then(s=>{
         st.textContent=s.status;
         img.style.display=s.qr?'block':'none';
         gr.textContent=(s.groups||[]).join('\\n');
+      }).catch(()=>{});
+      fetch('/logs').then(r=>r.text()).then(t=>{
+        lg.textContent=t.trim().split('\\n').slice(-6).join('\\n');
       }).catch(()=>{});
     }
     tick(); setInterval(tick,1500);
@@ -244,7 +273,35 @@ function startQrServer() {
             ? "Scan now. QR refreshes every ~1.5s."
             : "Waiting for QR…",
         groups: groupsSeen,
+        // Diagnostics: where the pairing attempt stands / went wrong.
+        conn: DIAG.conn,
+        lastClose: DIAG.lastClose,
+        qrPresented: DIAG.qrPresented,
+        credsUpdates: DIAG.credsUpdates,
       }));
+    } else if (url === "/logs") {
+      // Tail of the sender's own log (this box has no shell; the QR page
+      // shows the last few lines so a failed pairing can be read in the
+      // browser).
+      let lines = [];
+      try {
+        lines = fs.readFileSync(LOG, "utf8").trimEnd().split("\n").slice(-40);
+      } catch { /* no log yet */ }
+      res.writeHead(200, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(lines.join("\n") + "\n");
+    } else if (url === "/wipe-auth" && req.method === "POST") {
+      // Forced re-pairing: clear the saved session; the process restarts
+      // (exit 2 -> loop-sender relaunches) and presents a fresh QR.
+      log("operator wipe-auth — session cleared, restarting for a fresh QR");
+      try {
+        fs.rmSync(AUTH, { recursive: true, force: true });
+      } catch { /* already empty */ }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, note: "session wiped; fresh QR in a few seconds" }));
+      setTimeout(() => process.exit(2), 250);
     } else {
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end(QR_PAGE);
@@ -254,36 +311,78 @@ function startQrServer() {
   });
 }
 
-// v7 auto-reconnects by default (autoConnect: true): every close (except
-// loggedOut, which buildSocket handles by wiping + exit) is retried by the
-// library itself, which emits "connecting" then "open" again. Do NOT build
-// extra sockets: a second socket on the same auth state races the
-// library's own reconnect (stale `sock`, reset `ready`).
-buildSocket((update) => {
-  if (update.qr) lastQr = update.qr;
-  if (update.connection === "close") lastQr = null;
-}).then((s) => {
-  sock = s; // set before any "open" event can arrive, so drain() is safe
-  s.ev.on("connection.update", ({ connection }) => {
-    const was = ready;
-    ready = connection === "open";
-    // Log the visible groups once we're (re)linked — the operator needs
-    // the group JIDs to fill config.json, and this box has no shell.
-    if (ready && !was) {
-      // Brief pause: the initial sync may still be settling at "open".
-      setTimeout(async () => {
-        try {
-          const gs = await s.groupFetchAllParticipating();
-          groupsSeen = Object.entries(gs).map(([jid, g]) => `${jid}  ${g.subject}`);
-          for (const line of groupsSeen) log(`group visible | ${line}`);
-          if (!groupsSeen.length) log("no groups visible (the bot number is not in any group yet)");
-        } catch (e) {
-          log("group listing failed: " + String(e.message).slice(0, 120));
-        }
-        await sendReadyPing(s);
-      }, 5000);
-    }
+// Connection loop.
+//
+// v7 sockets are ONE-SHOT: autoConnect:true only means "connect at
+// construction", and on ANY close the library destroys the socket — its
+// default reconnect policy even refuses pre-login reconnects, "so a QR
+// loop does not run forever". Pairing therefore looks like: QR presented
+// (refs are limited per connection), phone scans, the server closes the
+// connection (restart after pair-success), and the daemon MUST build the
+// replacement socket or the phone times out with "couldn't log in".
+// The loop owns that: on every close that isn't a hard session death
+// (loggedOut / connectionReplaced — buildSocket wipes the session and
+// exits 2 for those), wait, then build a fresh socket. A fresh socket
+// means a fresh pairing QR if not linked yet, or a clean re-login with
+// the saved session. One process, one socket at a time — no racing.
+const RECONNECT_MS = 5000;
+
+async function waitClose(s) {
+  return new Promise((resolve) => {
+    s.ev.on("connection.update", (u) => {
+      if (u.connection === "close") {
+        resolve(u.lastDisconnect?.error?.output?.statusCode ?? null);
+      }
+    });
   });
+}
+
+async function run() {
+  for (;;) {
+    const s = await buildSocket((update) => {
+      if (update.qr) lastQr = update.qr;
+      if (update.connection === "close") lastQr = null;
+    });
+    sock = s; // set before any "open" event can arrive, so drain() is safe
+    s.ev.on("connection.update", ({ connection }) => {
+      const was = ready;
+      ready = connection === "open";
+      // Log the visible groups once we're (re)linked — the operator needs
+      // the group JIDs to fill the app options, and this box has no shell.
+      if (ready && !was) {
+        // Brief pause: the initial sync may still be settling at "open".
+        setTimeout(async () => {
+          try {
+            const gs = await s.groupFetchAllParticipating();
+            groupsSeen = Object.entries(gs).map(([jid, g]) => `${jid}  ${g.subject}`);
+            for (const line of groupsSeen) log(`group visible | ${line}`);
+            if (!groupsSeen.length) log("no groups visible (the bot number is not in any group yet)");
+          } catch (e) {
+            log("group listing failed: " + String(e.message).slice(0, 120));
+          }
+          await sendReadyPing(s);
+        }, 5000);
+      }
+    });
+    const code = await waitClose(s);
+    if (
+      code === DisconnectReason.loggedOut ||
+      code === DisconnectReason.connectionReplaced
+    ) {
+      return; // buildSocket already wiped the session and exited
+    }
+    ready = false;
+    lastQr = null;
+    log(
+      `connection lost (code=${code}); new socket in ${RECONNECT_MS / 1000}s (fresh QR if not yet linked)`
+    );
+    await new Promise((r) => setTimeout(r, RECONNECT_MS));
+  }
+}
+
+void run().catch((e) => {
+  log("fatal: " + String(e).slice(0, 200));
+  process.exit(1);
 });
 startQrServer();
 
