@@ -465,10 +465,14 @@ WhatsApp delivery live-tested on the production box: Baileys 7.1.0
 (pinned) freshly paired **on the Pi** to the RA's own dedicated
 SIM/phone; the one-shot-socket connection loop (§8) was written,
 verified, and exercised by a real scan (test DM delivered, confirmed).
-Deployment live as a Home Assistant Supervisor app, version **1.0.2**
-(`ghcr.io/chavezheras/dwrca-micronews:1.0.2`); the dev-machine session
+Deployment live as a Home Assistant Supervisor app, version **1.0.4**
+(`ghcr.io/chavezheras/dwrca-micronews:1.0.4`); the dev-machine session
 was retired (logged out, session wiped, daemon stopped). The store
-`boot`-string and options-nesting gotchas are fixed in-repo.
+`boot`-string and options-nesting gotchas are fixed in-repo. The
+sender's pairing surface is gated behind session state (§8) because
+the home network has a global IPv6. The pilot is in a **two-day
+shadow test** (6–8 Dec): both audience tags route to the RA's own
+phones (comma-separated personal numbers) instead of a group.
 
 **Remaining (go-live, two phases):**
 
