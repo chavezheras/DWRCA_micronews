@@ -39,7 +39,7 @@ cp -a /opt/micronews/sender/node_modules "$APP/sender/"node_modules
 # (see config.yaml `schema`). Options only take effect on a restart,
 # which is the intended flow: set the group JID, restart the app.
 python3 - "$APP/config.json" <<'PY'
-import json, sys
+import json, re, sys
 from pathlib import Path
 
 cfg_path = Path(sys.argv[1])
@@ -50,11 +50,36 @@ try:
 except Exception:
     opts = {}
 
-group = str(opts.get("arthur_court_group", "")).strip()
-if group:
-    cfg.setdefault("groups", {})["building:Arthur Court"] = group
-else:
-    cfg.get("groups", {}).pop("building:Arthur Court", None)
+def dests(raw):
+    """Split an option value into destination JIDs.
+
+    Commas / whitespace separate several destinations (shadow test on
+    personal numbers, or several groups per audience later). A value
+    without a JID suffix is a phone number: it is normalized to the
+    personal-number form, so `447943389775` and
+    `447943389775@s.whatsapp.net` are equivalent.
+    """
+    out = []
+    for part in re.split(r"[,\s]+", str(raw).strip()):
+        if not part:
+            continue
+        if re.fullmatch(r"\+?[0-9]+", part):
+            part = part.lstrip("+") + "@s.whatsapp.net"
+        out.append(part)
+    return out
+
+# Audience routing, options as source of truth, synced both ways: a
+# cleared option removes the (persisted) destination list.
+groups = cfg.setdefault("groups", {})
+for opt, target in (
+    ("arthur_court_group", "building:Arthur Court"),
+    ("doddington_group", "community:doddington"),
+):
+    ids = dests(opts.get(opt, ""))
+    if ids:
+        groups[target] = ids
+    else:
+        groups.pop(target, None)
 
 # ping_number / ping_text: the sender's one-shot "session ready"
 # confirmation (also the one-off test hook); empty = disabled. Options are

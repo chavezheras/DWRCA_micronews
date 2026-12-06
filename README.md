@@ -65,9 +65,13 @@ into it is the sender's HTTP endpoints below.
   `logs/runs.log` (audit).
 - **Health** — HA → Settings → Apps → DWRCA Micronews (running/stopped,
   restart, options).
-- **Set the group** — App options → `arthur_court_group` = the group
-  JID (it appears in `logs/sender.log` as `group visible | …`), then
-  restart the app. Options apply on restart by design.
+- **Set the audience** — App options → `arthur_court_group` (building
+  messages) and/or `doddington_group` (mega-skip messages) = the
+  destination JID(s). Group JIDs appear in `logs/sender.log` as
+  `group visible | …`; for the shadow test on personal phones, put
+  comma-separated numbers (plain numbers are normalized to
+  `…@s.whatsapp.net`). Then restart the app — options apply on
+  restart by design. A cleared option removes the destination.
 - **Ready ping / one-off test** — App options → `ping_number` = the
   operator's WhatsApp number. Whenever the session first becomes ready
   in a process run (pairing, reboot, restart), the sender sends one

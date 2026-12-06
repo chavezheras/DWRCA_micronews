@@ -116,12 +116,16 @@ group's ask for transparent, block-level performance reporting.
 House style for older residents, varying literacy, and small screens:
 
 - One fact per message; short lines; plain words; no jargon.
-- Emoji as visual anchors (📢 📅 📍 ⏰ ✅ 🗓️); no links at all in the pilot.
+- Emoji as visual anchors (📢 📅 📍 ⏰ ✅ 🗓️).
 - Dates written out in full ("Saturday 12 December"), never "12/12".
 - **Dates and times are bold** (WhatsApp `*…*`) — the one piece of
   formatting, because the date is the fact.
-- Signed "**— Automated message from DWRCA Bot**" (settled 6 Dec): the
-  messages are automated, and residents should know that at a glance.
+- Signed "**— Automated message from DWRCA Bot**", then the **source
+  line** (settled 6 Dec, after go-live testing on the RA's own phones):
+  `source: <the council page the fact came from>` — the only link we
+  ever send, and it is attribution, not a call to action (property
+  facts cite that building's my-property page; skip facts cite the
+  mega-skip-days page).
 - Low frequency: one reminder per collection day (rubbish + recycling
   share one combined message when they fall on the same day), one
   "collected" per stream per day, skip notices only for estate locations.
@@ -133,6 +137,7 @@ Four message types in the pilot:
 Tomorrow (*Tuesday 08 December*) is rubbish and recycling collection.
 Please put your rubbish and recycling bins out.
 — Automated message from DWRCA Bot
+source: https://www.wandsworth.gov.uk/my-property/?UPRN=100022624484&propertyidentified=Select
 ```
 (combined when rubbish + recycling share a day; otherwise one message
 per stream, e.g. "is recycling collection / put your recycling bin out")
@@ -142,6 +147,7 @@ per stream, e.g. "is recycling collection / put your recycling bin out")
 Today at *12.54pm*.
 If your bin was NOT emptied, tell the RA — we can report it.
 — Automated message from DWRCA Bot
+source: https://www.wandsworth.gov.uk/my-property/?UPRN=100022624484&propertyidentified=Select
 ```
 
 ```
@@ -153,6 +159,7 @@ Arrive early — they fill up quickly.
 ✅ Free: up to 6 large items
 Proof of address may be asked.
 — Automated message from DWRCA Bot
+source: https://www.wandsworth.gov.uk/mega-skip-days
 ```
 (sent as soon as the day appears on the council page — ~2 weeks ahead)
 
@@ -160,8 +167,7 @@ Proof of address may be asked.
 📢 MEGA SKIP DAY — TOMORROW
 📅 *Sunday 13 December*
 📍 <location>
-…same body as the announcement…
-— Automated message from DWRCA Bot
+…same body as the announcement, including the source line…
 ```
 (the day-before repeat, so the notice lands while it is still actionable)
 
@@ -451,7 +457,17 @@ Deployment live as a Home Assistant Supervisor app, version **1.0.2**
 was retired (logged out, session wiped, daemon stopped). The store
 `boot`-string and options-nesting gotchas are fixed in-repo.
 
-**Remaining (go-live, ~15 min of hands-on time):**
+**Remaining (go-live, two phases):**
+
+*Shadow test (~2 days, 6–8 Dec):* messages go to the RA's own phones
+only — the bot DMs the RA and their partner; both are told in advance
+that test messages will arrive, exactly as the group messages will
+later. Set `arthur_court_group` **and** `doddington_group` to the two
+personal numbers (comma-separated — the entrypoint normalizes plain
+numbers to `…@s.whatsapp.net`), restart, and watch a couple of real
+runs land on both phones.
+
+*Then the group:*
 1. ~~Hardware~~ done: giffgaff PAYG SIM in a cheap Android phone,
    profile name "DWRCA RA Info Bot". Phone stays on **mobile data**
    (never Wi-Fi in normal operation).
@@ -461,9 +477,10 @@ was retired (logged out, session wiped, daemon stopped). The store
 4. Add the bot number to the Arthur Court group (group admins do it);
    the group JID appears in the sender log + pairing page
    (`http://192.168.1.64:18765`).
-5. Set the `arthur_court_group` option (App page) to that JID, restart
-   the app — cross-check the JID against the group name in the log (a
-   group ID in the wrong slot is the only real misconfiguration risk).
+5. Set `arthur_court_group` to the group JID (clear the shadow-test
+   numbers), restart — cross-check the JID against the group name in
+   the log (a group ID in the wrong slot is the only real
+   misconfiguration risk).
 6. One test message into the Arthur Court group; then it's live
    (~7 Dec: first real messages are the combined rubbish + recycling
    reminder for the 8 Dec collections).

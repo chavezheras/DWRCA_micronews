@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from . import messages
+from . import messages, sources
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,12 @@ def _property_events_for_block(
     the reminder combine rubbish + recycling when they share a day.
     """
     signature = config.get("signature", "")
+    uprn = next(
+        (b["uprn"] for b in config.get("blocks", []) if b["name"] == block), None
+    )
+    source_url = (
+        sources.MY_PROPERTY_URL.format(uprn=uprn) if uprn else ""
+    )
     events = []
 
     # Council stamped a completion time for TODAY's collection ->
@@ -46,7 +52,9 @@ def _property_events_for_block(
                 events.append(Event(
                     key=f"completed:{block}:{waste}:{today.isoformat()}",
                     target=f"building:{block}",
-                    body=messages.completed_message(block, waste, payload["completed"], signature),
+                    body=messages.completed_message(
+                        block, waste, payload["completed"], signature, source_url
+                    ),
                     note=f"{waste} completed stamp appeared for {today}",
                 ))
 
@@ -62,7 +70,7 @@ def _property_events_for_block(
                 key=f"remind:{block}:rubbish+recycling:{tomorrow.isoformat()}",
                 target=f"building:{block}",
                 body=messages.reminder_combined_message(
-                    block, ["rubbish", "recycling"], tomorrow, signature
+                    block, ["rubbish", "recycling"], tomorrow, signature, source_url
                 ),
                 note=f"combined reminder for rubbish & recycling on {tomorrow}",
             ))
@@ -72,7 +80,9 @@ def _property_events_for_block(
             events.append(Event(
                 key=f"remind:{block}:{waste}:{payload['next'].isoformat()}",
                 target=f"building:{block}",
-                body=messages.reminder_message(block, waste, payload["next"], signature),
+                body=messages.reminder_message(
+                    block, waste, payload["next"], signature, source_url
+                ),
                 note=f"reminder for {waste} collection on {payload['next']}",
             ))
 
@@ -94,7 +104,7 @@ def _megaskip_events(payload: dict, config: dict, today: date) -> list[Event]:
             events.append(Event(
                 key=f"skip:{d.isoformat()}:{location}",
                 target="community:doddington",
-                body=messages.skip_message(d, location, signature),
+                body=messages.skip_message(d, location, signature, sources.MEGASKIP_URL),
                 note=f"new skip day {d} at {location}",
             ))
             # 2. Repeat the day before, while it is still actionable.
@@ -102,7 +112,9 @@ def _megaskip_events(payload: dict, config: dict, today: date) -> list[Event]:
                 events.append(Event(
                     key=f"skip:remind:{d.isoformat()}:{location}",
                     target="community:doddington",
-                    body=messages.skip_reminder_message(d, location, signature),
+                    body=messages.skip_reminder_message(
+                        d, location, signature, sources.MEGASKIP_URL
+                    ),
                     note=f"day-before reminder for skip day {d} at {location}",
                 ))
     return events
