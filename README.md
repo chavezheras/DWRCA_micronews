@@ -48,14 +48,21 @@ The production box is the RA's Pi 4 running Home Assistant OS
 cheap Android phone, profile "DWRCA RA Info Bot". The phone stays on
 mobile data; it is never linked to the community number.
 
-**Where state lives:** host `/data/apps/data/dwrca_micronews/micronews/`
-(= `/data/micronews/` inside the container). That is also what you see
-in the app's data directory — no shell needed.
+**Where state lives:** host `/data/apps/data/3208f30a_dwrca_micronews/micronews/`
+(= `/data/micronews/` inside the container). The app's data dir is
+isolated from core-ssh (HAOS per-app mounts) — the practical window
+into it is the sender's HTTP endpoints below.
 
+- **Pairing page** — `http://192.168.1.64:18765` (QR while unlinked,
+  cycled automatically; "Session ready" + visible groups + a live
+  6-line log tail once linked).
+- **Diagnostics** — `GET http://192.168.1.64:18765/state` (JSON:
+  connection state, last close code, QR/handshake counters),
+  `GET …/logs` (tail of the sender log).
+- **Forced re-pairing** — `curl -X POST http://192.168.1.64:18765/wipe-auth`
+  (clears the session, the app resurfaces a fresh QR).
 - **Logs** — `logs/sender.log` (WhatsApp), `logs/watch.log` (runs),
   `logs/runs.log` (audit).
-- **Pairing page** — `http://192.168.1.64:18765` (QR while unlinked;
-  "Session ready" + visible groups once linked).
 - **Health** — HA → Settings → Apps → DWRCA Micronews (running/stopped,
   restart, options).
 - **Set the group** — App options → `arthur_court_group` = the group
@@ -83,6 +90,12 @@ in the app's data directory — no shell needed.
 - **One process at a time:** a second daemon holding the same session
   evicts the first (close 440). When moving the session to a new box,
   start the new one and verify the resume *before* stopping the old.
+- **Reconnects are daemon-owned** (Baileys v7 sockets are one-shot —
+  see SPEC §8): after any close the sender rebuilds the socket in ~5 s,
+  resuming the saved session cleanly. If a restart ever lands you on a
+  QR page although the session should be linked, check the close code
+  in `/state` (`lastClose`); a failed resume shows up in the log tail
+  on the pairing page.
 - **Kill switch:** bot phone → WhatsApp → Linked devices → log out the
   box (one tap, works even if the box is compromised). The sender
   detects the logout, wipes the dead session, and the loop resurfaces a

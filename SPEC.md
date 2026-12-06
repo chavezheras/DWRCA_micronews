@@ -179,10 +179,11 @@ device registrations* from the legacy Baileys 6.x client protocol (server
 rejects the registration request with close code 405, from any IP —
 6.7.24 is the last legacy release). Baileys **7.1.0** registers cleanly;
 its crypto is WASM, so one pinned dependency tree runs unmodified on the
-Pi (aarch64) and dev machines. v7 also reconnects on its own
-(`autoConnect` default) after connection drops — the daemon must *not*
-spawn extra sockets on the same session (that race leaves a stale socket
-and a dead "ready" flag; learned the hard way).
+Pi (aarch64) and dev machines. **v7 sockets are one-shot**: `autoConnect`
+only means "connect at construction" — on *any* close the library
+destroys the socket and reconnects nothing, so the daemon owns the
+connection loop (rebuild the socket ~5 s after every non-fatal close;
+one socket per process — see §8 for the full close-code table).
 
 **How it works, concretely:**
 
@@ -274,20 +275,38 @@ from the app's options). The image tag always equals the app `version`.
   the committed lockfile). Both loops run as the image's own unprivileged
   `node` user (uid 1000); the entrypoint drops from root via `runuser`
   after fixing ownership of the bind-mounted `/data`.
-- Two processes, one container: **`loop-sender.sh`** (the Baileys daemon in
-  a restart loop, background — Baileys v7 handles connection-level
-  reconnects itself; the loop only covers process exits, including
-  loggedOut→exit(2), which resurfaces the QR page) and **`loop-watch.sh`**
-  (foreground — runs `watch.py` at each :00/:30 inside 07:30–18:30).
+- Two processes, one container: **`loop-sender.sh`** (the Baileys daemon
+  in a restart loop, background; the loop covers process exits, including
+  loggedOut / connectionReplaced → wipe + exit(2), which resurfaces the
+  QR page) and **`loop-watch.sh`** (foreground — runs `watch.py` at each
+  :00/:30 inside 07:30–18:30).
+
+  **Baileys v7 sockets are ONE-SHOT** (proven from the 7.1.0 source,
+  `lib/Socket/socket.js` + `lib/Utils/reconnect.js`): `autoConnect: true`
+  only means *connect at construction* — on ANY connection end the
+  library destroys the socket and reconnects nothing (its default
+  reconnect policy even refuses pre-login reconnects, "so a QR loop does
+  not run forever"). The daemon therefore owns a connection loop: on
+  every non-fatal close it rebuilds the socket ~5 s later — a fresh
+  pairing QR if not linked, a clean re-login with the saved session if
+  linked. Without it, pairing hangs: the phone scans, the server closes
+  the connection (515 restart after pair-success), and the phone times
+  out with "couldn't log in". Close codes: 408 = QR-ref exhaustion
+  (loop → fresh QR), 515 = restart required (normal post-pairing),
+  401 loggedOut / 440 connectionReplaced = wipe session + exit 2.
 
 **Entry flow** (`entrypoint.sh`, every start):
 
 1. Image code → `/data/micronews` (delete-exactly-the-code, then copy;
    everything else in `/data` is state and survives image updates).
-2. Merge `/data/options.json` into `config.json`:
-   `arthur_court_group` → `groups["building:Arthur Court"]`, and `channel`
-   forced to `whatsapp`. (Options apply on restart — that is the intended
-   flow: set the group JID, restart the app.)
+2. Merge `/data/options.json` into `config.json`, **both ways** (set and
+   clear): `arthur_court_group` → `groups["building:Arthur Court"]`, and
+   `channel` forced to `whatsapp`. The merge is a sync, not an
+   add-only copy, because `config.json` persists on `/data` across
+   restarts: a value cleared in the HA UI must *remove* the stale key
+   or it would re-fire on every reboot (e.g. a test `ping_text`).
+   Options apply on restart — that is the intended flow: set the group
+   JID, restart the app.
 3. `chown` `/data`, drop to `micronews`, run the loops.
 
 **Installation** (Supervisor ≥ 2026.2 calls these "Apps"): the repo is an
@@ -307,6 +326,22 @@ state.json     sent event keys
 logs/runs.log  audit trail (watcher)
 logs/sender.log, logs/watch.log   loop logs
 ```
+
+**Operator window (proven via mountinfo):** HAOS isolates each app's
+data dir from core-ssh — the app's `/data/apps/data/<slug>` is *not*
+reachable from a core-ssh shell (that `/data` is the core-ssh app's own
+mount). The only window into the running app is the sender's HTTP on
+port 18765 (LAN only):
+
+- `GET /` — pairing page: live QR while unlinked (cycled automatically
+  after QR-ref exhaustion), "Session ready" + visible groups once
+  linked, plus a 6-line live log tail.
+- `GET /state` — JSON: `qr`, `status`, `groups`, and pairing
+  diagnostics (`conn`, `lastClose`, `qrPresented`, `credsUpdates` —
+  the creds count shows how far a failed handshake got).
+- `GET /logs` — tail (40 lines) of the sender log.
+- `POST /wipe-auth` — clear the saved session; the process restarts
+  and presents a fresh QR (forced re-pairing without the phone).
 
 **Isolation checklist for a bot living on a home network:**
 
@@ -407,34 +442,31 @@ for mega skip notices (skip locations matching the estate keyword list).
 send-once state, dry-run channel, audit log, config, canary — tested live
 (correctly detected the 12.54pm rubbish completion at Arthur Court,
 parsed the 12 Dec skip list, correctly ignored non-Doddington skips).
-WhatsApp delivery live-tested: Baileys 7.1.0 (pinned) paired to the RA's
-own dedicated SIM/phone, session persisted, and a test DM sent through
-the full outbox path to the owner's own number (delivered, confirmed).
-Deployment built as a Home Assistant Supervisor app: pinned arm64 image
-published to `ghcr.io/chavezheras/dwrca-micronews:1.0.0`; repo doubles
-as the app repository (§8).
+WhatsApp delivery live-tested on the production box: Baileys 7.1.0
+(pinned) freshly paired **on the Pi** to the RA's own dedicated
+SIM/phone; the one-shot-socket connection loop (§8) was written,
+verified, and exercised by a real scan (test DM delivered, confirmed).
+Deployment live as a Home Assistant Supervisor app, version **1.0.2**
+(`ghcr.io/chavezheras/dwrca-micronews:1.0.2`); the dev-machine session
+was retired (logged out, session wiped, daemon stopped). The store
+`boot`-string and options-nesting gotchas are fixed in-repo.
 
-**Remaining (go-live checklist, ~30 min of hands-on time):**
+**Remaining (go-live, ~15 min of hands-on time):**
 1. ~~Hardware~~ done: giffgaff PAYG SIM in a cheap Android phone,
    profile name "DWRCA RA Info Bot". Phone stays on **mobile data**
    (never Wi-Fi in normal operation).
-2. HA on the Pi (192.168.1.64): Settings → Apps → Install app →
-   Repositories → add `https://github.com/chavezheras/DWRCA_micronews`
-   → install *DWRCA Micronews* (leave it stopped).
-3. Copy the session into the app's data dir (one-time, app still
-   stopped):
-   `ssh root@192.168.1.64 'mkdir -p /data/apps/data/dwrca_micronews/micronews/sender'`
-   then `scp -r sender/auth root@192.168.1.64:/data/apps/data/dwrca_micronews/micronews/sender/`
-   The app's next start *resumes* the session — no re-pairing.
-4. Start the app; verify `session ready` in the app's data-dir log
-   (`/data/apps/data/dwrca_micronews/micronews/logs/sender.log`).
-5. Add the bot number to the Arthur Court group (group admins do it);
+2. ~~Install + pair on the Pi~~ done (6 Dec): app repo added, app
+   installed, QR scanned, `session ready`, ready-pings delivered.
+3. ~~Retire the dev-machine session~~ done (6 Dec).
+4. Add the bot number to the Arthur Court group (group admins do it);
    the group JID appears in the sender log + pairing page
    (`http://192.168.1.64:18765`).
-6. Set the `arthur_court_group` option (App page) to that JID, restart
+5. Set the `arthur_court_group` option (App page) to that JID, restart
    the app — cross-check the JID against the group name in the log (a
    group ID in the wrong slot is the only real misconfiguration risk).
-7. One test message into the Arthur Court group; then it's live.
+6. One test message into the Arthur Court group; then it's live
+   (~7 Dec: first real messages are the combined rubbish + recycling
+   reminder for the 8 Dec collections).
 
 **Ongoing:** ~10 min/week (canary in the audit log; app health in HA).
 
