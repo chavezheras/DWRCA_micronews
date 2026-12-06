@@ -53,13 +53,20 @@ except Exception:
 group = str(opts.get("arthur_court_group", "")).strip()
 if group:
     cfg.setdefault("groups", {})["building:Arthur Court"] = group
+else:
+    cfg.get("groups", {}).pop("building:Arthur Court", None)
 
 # ping_number / ping_text: the sender's one-shot "session ready"
-# confirmation (also the one-off test hook); empty = disabled.
+# confirmation (also the one-off test hook); empty = disabled. Options are
+# the source of truth, so sync both ways: a cleared option must REMOVE the
+# value (the config.json persists on /data across restarts — an add-only
+# merge would keep a stale ping_text firing on every reboot).
 for key in ("ping_number", "ping_text"):
     val = str(opts.get(key, "")).strip()
     if val:
         cfg[key] = val
+    else:
+        cfg.pop(key, None)
 
 # This app exists to deliver; never fall back to dry-run in production.
 cfg["channel"] = "whatsapp"
