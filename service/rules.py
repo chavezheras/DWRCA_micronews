@@ -26,61 +26,97 @@ class Event:
     note: str = ""  # human-readable reason, for the audit log
 
 
-def _property_events(subject: str, payload: dict, config: dict, today: date) -> list[Event]:
-    block, waste = subject.split(":", 2)[1], subject.rsplit(":", 1)[1]
+def _property_events_for_block(
+    block: str, streams: dict, config: dict, today: date
+) -> list[Event]:
+    """All events for one building. streams = {waste: payload}.
+
+    Looking at the whole block (not one waste at a time) is what lets
+    the reminder combine rubbish + recycling when they share a day.
+    """
     signature = config.get("signature", "")
     events = []
 
     # Council stamped a completion time for TODAY's collection ->
     # accountability message (proof a crew did its round, with the time).
-    if (
-        config.get("send_completed", True)
-        and payload["prev"] == today
-        and payload["completed"]
-    ):
-        events.append(Event(
-            key=f"completed:{block}:{waste}:{today.isoformat()}",
-            target=f"building:{block}",
-            body=messages.completed_message(block, waste, payload["completed"], signature),
-            note=f"{waste} completed stamp appeared for {today}",
-        ))
+    # One per waste stream, independent.
+    if config.get("send_completed", True):
+        for waste, payload in streams.items():
+            if payload["prev"] == today and payload["completed"]:
+                events.append(Event(
+                    key=f"completed:{block}:{waste}:{today.isoformat()}",
+                    target=f"building:{block}",
+                    body=messages.completed_message(block, waste, payload["completed"], signature),
+                    note=f"{waste} completed stamp appeared for {today}",
+                ))
 
-    # Tomorrow is a collection day for this building -> heads-up.
-    if (
-        config.get("send_reminders", True)
-        and payload["next"] == today + timedelta(days=1)
-    ):
-        events.append(Event(
-            key=f"remind:{block}:{waste}:{payload['next'].isoformat()}",
-            target=f"building:{block}",
-            body=messages.reminder_message(block, waste, payload["next"], signature),
-            note=f"reminder for {waste} collection on {payload['next']}",
-        ))
+    # Tomorrow is a collection day -> heads-up. Reminders are grouped
+    # across streams: when rubbish and recycling fall on the same day,
+    # they get ONE combined message; any other stream (e.g. food waste)
+    # gets its own.
+    if config.get("send_reminders", True):
+        tomorrow = today + timedelta(days=1)
+        due = {w: p for w, p in streams.items() if p["next"] == tomorrow}
+        if "rubbish" in due and "recycling" in due:
+            events.append(Event(
+                key=f"remind:{block}:rubbish+recycling:{tomorrow.isoformat()}",
+                target=f"building:{block}",
+                body=messages.reminder_combined_message(
+                    block, ["rubbish", "recycling"], tomorrow, signature
+                ),
+                note=f"combined reminder for rubbish & recycling on {tomorrow}",
+            ))
+            for w in ("rubbish", "recycling"):
+                due.pop(w)
+        for waste, payload in due.items():
+            events.append(Event(
+                key=f"remind:{block}:{waste}:{payload['next'].isoformat()}",
+                target=f"building:{block}",
+                body=messages.reminder_message(block, waste, payload["next"], signature),
+                note=f"reminder for {waste} collection on {payload['next']}",
+            ))
 
     return events
 
 
-def _megaskip_events(payload: dict, config: dict) -> list[Event]:
+def _megaskip_events(payload: dict, config: dict, today: date) -> list[Event]:
     signature = config.get("signature", "")
     keywords = [k.lower() for k in config.get("skip_keywords", [])]
+    tomorrow = today + timedelta(days=1)
     events = []
     for day in payload["days"]:
         for location in day["locations"]:
-            if any(k in location.lower() for k in keywords):
+            if not any(k in location.lower() for k in keywords):
+                continue
+            d = day["date"]
+            # 1. Announce as soon as the day appears on the council page
+            #    (they publish ~2 weeks ahead).
+            events.append(Event(
+                key=f"skip:{d.isoformat()}:{location}",
+                target="community:doddington",
+                body=messages.skip_message(d, location, signature),
+                note=f"new skip day {d} at {location}",
+            ))
+            # 2. Repeat the day before, while it is still actionable.
+            if d == tomorrow:
                 events.append(Event(
-                    key=f"skip:{day['date'].isoformat()}:{location}",
+                    key=f"skip:remind:{d.isoformat()}:{location}",
                     target="community:doddington",
-                    body=messages.skip_message(day["date"], location, signature),
-                    note=f"new skip day {day['date']} at {location}",
+                    body=messages.skip_reminder_message(d, location, signature),
+                    note=f"day-before reminder for skip day {d} at {location}",
                 ))
     return events
 
 
 def events_from_facts(facts: list, config: dict, today: date) -> list[Event]:
     events = []
+    blocks: dict = {}  # block name -> {waste: payload}
     for fact in facts:
         if fact.subject.startswith("property:"):
-            events += _property_events(fact.subject, fact.payload, config, today)
+            _, block, waste = fact.subject.split(":", 2)
+            blocks.setdefault(block, {})[waste] = fact.payload
         elif fact.subject == "megaskip":
-            events += _megaskip_events(fact.payload, config)
+            events += _megaskip_events(fact.payload, config, today)
+    for block, streams in blocks.items():
+        events += _property_events_for_block(block, streams, config, today)
     return events

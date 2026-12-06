@@ -118,34 +118,52 @@ House style for older residents, varying literacy, and small screens:
 - One fact per message; short lines; plain words; no jargon.
 - Emoji as visual anchors (📢 📅 📍 ⏰ ✅ 🗓️); no links at all in the pilot.
 - Dates written out in full ("Saturday 12 December"), never "12/12".
-- Always signed by the RA, always with a route for raising a problem.
-- Low frequency: at most ~1–2 messages per building per week.
+- **Dates and times are bold** (WhatsApp `*…*`) — the one piece of
+  formatting, because the date is the fact.
+- Signed "**— Automated message from DWRCA Bot**" (settled 6 Dec): the
+  messages are automated, and residents should know that at a glance.
+- Low frequency: one reminder per collection day (rubbish + recycling
+  share one combined message when they fall on the same day), one
+  "collected" per stream per day, skip notices only for estate locations.
 
-Three message types in the pilot:
-
-```
-✅ Rubbish collected — Arthur Court
-Today at 12.54pm.
-If your bin was NOT emptied, tell the RA — we can report it.
-— Doddington & Rollo Residents' Association
-```
+Four message types in the pilot:
 
 ```
 🗓️ Reminder — Arthur Court
-Tomorrow (Thursday 3 December) is Food waste collection.
-Please put your Food waste bin out.
-— Doddington & Rollo Residents' Association
+Tomorrow (*Tuesday 08 December*) is rubbish and recycling collection.
+Please put your rubbish and recycling bins out.
+— Automated message from DWRCA Bot
+```
+(combined when rubbish + recycling share a day; otherwise one message
+per stream, e.g. "is recycling collection / put your recycling bin out")
+
+```
+✅ Rubbish collected — Arthur Court
+Today at *12.54pm*.
+If your bin was NOT emptied, tell the RA — we can report it.
+— Automated message from DWRCA Bot
 ```
 
 ```
 📢 MEGA SKIP DAY
-📅 Saturday 12 December
+📅 *Saturday 12 December*
 📍 <location exactly as the council lists it>
-⏰ 9am until 12pm (or until the skip is full)
+⏰ *9am until 12pm* (or until the skip is full)
+Arrive early — they fill up quickly.
 ✅ Free: up to 6 large items
-Bring proof of address.
-— Doddington & Rollo Residents' Association
+Proof of address may be asked.
+— Automated message from DWRCA Bot
 ```
+(sent as soon as the day appears on the council page — ~2 weeks ahead)
+
+```
+📢 MEGA SKIP DAY — TOMORROW
+📅 *Sunday 13 December*
+📍 <location>
+…same body as the announcement…
+— Automated message from DWRCA Bot
+```
+(the day-before repeat, so the notice lands while it is still actionable)
 
 ## 7. Delivery: WhatsApp
 
