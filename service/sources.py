@@ -134,13 +134,25 @@ def _parse_megaskip_page(html: str) -> list[dict]:
                 break
         if d is None:
             continue
-        ul = re.search(r"<ul>(.*?)</ul>", seg[hm.end():], re.S)
-        if not ul:
-            continue
+        # Only this day's segment (up to the next heading), so a broken
+        # day can never swallow the next day's list.
+        nxt = re.search(r"<h3", seg[hm.end():])
+        day_seg = seg[hm.end(): hm.end() + nxt.start()] if nxt else seg[hm.end():]
+        # The council has changed this markup before (ul -> ol, Dec 2026);
+        # accept any list, but fail loudly if a date heading lost its
+        # list — a silently dropped skip day is the one outcome this
+        # pilot must never have.
+        lst = re.search(r"<(ul|ol)\b[^>]*>(.*?)</\1>", day_seg, re.S)
+        if not lst:
+            raise SiteChanged(
+                f"mega skip: '{raw}' heading has no location list "
+                "(site layout changed?)"
+            )
         locations = []
-        for li in re.findall(r"<li>(.*?)</li>", ul.group(1), re.S):
+        for li in re.findall(r"<li>(.*?)</li>", lst.group(2), re.S):
             text = re.sub(r"<[^>]+>", " ", li)
             text = re.sub(r"&nbsp;|\s+", " ", text).strip()
+            text = re.sub(r"^\d+\.\s*", "", text)  # list ordinal, not part of the location
             if text:
                 locations.append(text)
         if locations:
