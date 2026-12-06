@@ -1,0 +1,15 @@
+name: "DWRCA Micronews"
+slug: "dwrca_micronews"
+description: "Plain-language council info (bin collections, mega skip days) pushed to per-building WhatsApp groups — Doddington & Rollo RA pilot"
+version: "1.0.0"
+url: "https://github.com/chavezheras/DWRCA_micronews"
+arch:
+  - aarch64
+image: "ghcr.io/chavezheras/dwrca-micronews"
+boot: true
+ports:
+  "18765/tcp": 18765
+options:
+  arthur_court_group: ""
+schema:
+  arthur_court_group: str

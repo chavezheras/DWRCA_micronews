@@ -1,0 +1,68 @@
+#!/bin/sh
+# DWRCA Micronews — Supervisor app entrypoint.
+#
+# Runs as root (Supervisor default) to do two housekeeping steps on the
+# bind-mounted /data, then drops to the unprivileged `node` user.
+#
+#   1. image code -> /data/micronews  (fresh copy, state untouched —
+#      including sender/auth, which the code-refresh never deletes)
+#   2. /data/options.json merged into config.json (channel forced to
+#      whatsapp; the Arthur Court group JID comes from app options)
+#
+# Then: the sender runs in a background restart-loop, the watcher loop
+# runs in the foreground (its lifetime is the container's).
+set -eu
+
+APP=/data/micronews
+
+# --- 1. Image code into the persistent data dir -------------------------
+# Delete EXACTLY the code, copy the image's code in. Everything else in
+# /data (sender/auth/, outbox/, sent/, failed/, state.json, logs/) is
+# state and survives image updates by construction — the WhatsApp
+# session lives at $APP/sender/auth and this refresh must never touch
+# it (a `rm -rf $APP/sender` here would nuke the session on every start).
+mkdir -p "$APP" "$APP/sender"
+rm -rf "$APP/service"
+rm -f  "$APP/watch.py" "$APP/config.json" \
+      "$APP/sender/index.js" "$APP/sender/package.json" \
+      "$APP/sender/package-lock.json"
+rm -rf "$APP/sender/node_modules"
+cp -a /opt/micronews/watch.py /opt/micronews/config.json "$APP"/
+cp -a /opt/micronews/service "$APP"/service
+cp -a /opt/micronews/sender/index.js \
+      /opt/micronews/sender/package.json \
+      /opt/micronews/sender/package-lock.json "$APP/sender/"
+cp -a /opt/micronews/sender/node_modules "$APP/sender/"node_modules
+
+# --- 2. Options -> config.json -------------------------------------------
+# /data/options.json is written by the Supervisor from the app's options
+# (see config.yaml `schema`). Options only take effect on a restart,
+# which is the intended flow: set the group JID, restart the app.
+python3 - "$APP/config.json" <<'PY'
+import json, sys
+from pathlib import Path
+
+cfg_path = Path(sys.argv[1])
+cfg = json.loads(cfg_path.read_text())
+
+try:
+    opts = json.loads(Path("/data/options.json").read_text())
+except Exception:
+    opts = {}
+
+group = str(opts.get("arthur_court_group", "")).strip()
+if group:
+    cfg.setdefault("groups", {})["building:Arthur Court"] = group
+
+# This app exists to deliver; never fall back to dry-run in production.
+cfg["channel"] = "whatsapp"
+cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+PY
+
+# --- 3. Ownership ---------------------------------------------------------
+# `node` is the image's own unprivileged user (uid 1000).
+chown -R node:node /data
+
+# --- 4. The two loops ------------------------------------------------------
+runuser -u node -- /opt/micronews/loop-sender.sh &
+exec runuser -u node -- /opt/micronews/loop-watch.sh

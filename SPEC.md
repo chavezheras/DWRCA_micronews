@@ -1,7 +1,9 @@
 # DWRCA Micronews
 
 **Scope & design — pilot: rubbish collections + mega skip days**
-Status: data pipeline working (dry-run), tested live 1 Dec 2026. WhatsApp delivery pending.
+Status: end-to-end live-tested 6 Dec 2026 (data pipeline + WhatsApp pairing +
+test DM delivered to the owner's own number). Production deployment is a
+Home Assistant Supervisor "app" on the Pi 4 (§8).
 
 ---
 
@@ -150,21 +152,38 @@ Bring proof of address.
 The official API (Meta/Twilio) cannot post into the RA's existing groups
 without templates, business verification and — for groups — features it
 doesn't really support, so the pilot uses a **linked device**: a small Node
-daemon (`sender/index.js`, whatsapp-web.js) that acts as a WhatsApp Web
-device of the RA's **own dedicated bot number** (cheap SIM in a cheap
-Android phone — see the decision below).
+daemon (`sender/index.js`, Baileys v7.1.0 — pure Node, no browser) that
+acts as a WhatsApp linked device of the RA's **own dedicated bot number**
+(cheap SIM in a cheap Android phone — see the decision below).
+
+**Library note (settled 6 Dec 2026):** WhatsApp stopped accepting *new
+device registrations* from the legacy Baileys 6.x client protocol (server
+rejects the registration request with close code 405, from any IP —
+6.7.24 is the last legacy release). Baileys **7.1.0** registers cleanly;
+its crypto is WASM, so one pinned dependency tree runs unmodified on the
+Pi (aarch64) and dev machines. v7 also reconnects on its own
+(`autoConnect` default) after connection drops — the daemon must *not*
+spawn extra sockets on the same session (that race leaves a stale socket
+and a dead "ready" flag; learned the hard way).
 
 **How it works, concretely:**
 
 1. **Link (one time, and whenever re-linking is needed):** start the sender
-   on the Raspberry Pi → it prints a QR → on the **bot phone**: *WhatsApp →
-   Settings → Linked devices → Link a device* → scan. The session is saved
-   under `sender/auth/`; restarts need no re-scan. If the session ever
-   drops (weeks–months, or a phone reinstall), the sender prints a new QR —
-   a 30-second job, done by the owner, with no one else's phone involved.
+   with `QR_HTTP_PORT=18765` → the pairing page
+   (`http://<host>:18765`) shows a live QR that self-refreshes every 1.5 s
+   (a pre-pointed camera therefore always scans an unexpired code — the
+   QRs rotate ~20 s). On the **bot phone**: *WhatsApp → Settings → Linked
+   devices → Link a device* → scan. The session is saved under
+   `sender/auth/`; restarts resume it, no re-scan. After a 515
+   ("restart required" — the server's normal post-pairing handshake) the
+   session reopens automatically. If the session ever drops (weeks–months,
+   or a phone reinstall), a new QR appears on the page — a 30-second job,
+   done by the owner, with no one else's phone involved.
 2. **Groups:** the number must be in a group to post in it (true by
-   construction). Run `npm run groups` once; it prints
-   `groupID  name` lines; paste the IDs into `config.json → groups`.
+   construction). The sender auto-logs `groupID  name` for every visible
+   group on each session open (and shows them on the pairing page); the
+   IDs go into `config.json → groups` (in the Supervisor app, via the
+   `arthur_court_group` option).
 3. **The queue.** Python never touches WhatsApp: `watch.py` writes one JSON
    file per (event, group) into `outbox/`. The sender daemon (always on,
    systemd) picks files up every 5 s and sends them. `sent/` = delivered,
@@ -218,34 +237,88 @@ something like "DWRCA RA Info Bot". This removes:
 **Kill switch, always in the owner's pocket:** bot phone → Linked devices →
 log out the Raspberry Pi. One tap disconnects the bot, no matter what.
 
-## 8. Operations (Raspberry Pi at home, always on)
+## 8. Operations (HA Supervisor app on the Pi 4, always on)
 
-**Units** (in `ops/` and `sender/`; adjust paths/user to the actual install):
+**Deployment model (settled 6 Dec 2026):** the Pi runs
+**Home Assistant OS** (HAOS 18.5, aarch64, 192.168.1.64), so the service is
+packaged as a Supervisor **slim app** ("add-on"): a custom container image
+plus a `config.yaml` (verified against the Supervisor source: every app
+container gets its data dir bind-mounted read-write at `/data` on the host
+at `/data/apps/data/<slug>`, and the Supervisor writes `/data/options.json`
+from the app's options). The image tag always equals the app `version`.
 
-- `dwrca-micronews-watch.timer` — runs `watch.py` every 30 min, 07:30–18:30
-  (`Persistent=true`: a missed tick while the Pi was off runs on boot —
-  **outages delay messages, never lose them**, because the pipeline is
-  stateful pull).
-- `dwrca-micronews-wa-sender.service` — the Node daemon, `Restart=always`.
+**Image** (`dwrca_micronews/Dockerfile`, published to
+`ghcr.io/chavezheras/dwrca-micronews`):
+
+- `node:20-bookworm-slim` + distro `python3` (the watcher is **stdlib
+  only** — no pip) + `tzdata` (container pinned to `Europe/London`).
+- Code + pinned deps baked into `/opt/micronews` (immutable, `npm ci` from
+  the committed lockfile). Both loops run as the image's own unprivileged
+  `node` user (uid 1000); the entrypoint drops from root via `runuser`
+  after fixing ownership of the bind-mounted `/data`.
+- Two processes, one container: **`loop-sender.sh`** (the Baileys daemon in
+  a restart loop, background — Baileys v7 handles connection-level
+  reconnects itself; the loop only covers process exits, including
+  loggedOut→exit(2), which resurfaces the QR page) and **`loop-watch.sh`**
+  (foreground — runs `watch.py` at each :00/:30 inside 07:30–18:30).
+
+**Entry flow** (`entrypoint.sh`, every start):
+
+1. Image code → `/data/micronews` (delete-exactly-the-code, then copy;
+   everything else in `/data` is state and survives image updates).
+2. Merge `/data/options.json` into `config.json`:
+   `arthur_court_group` → `groups["building:Arthur Court"]`, and `channel`
+   forced to `whatsapp`. (Options apply on restart — that is the intended
+   flow: set the group JID, restart the app.)
+3. `chown` `/data`, drop to `micronews`, run the loops.
+
+**Installation** (Supervisor ≥ 2026.2 calls these "Apps"): the repo is an
+app repository (`repository.yaml` at root; the Supervisor clones it with
+Git). Once: **Settings → Apps → Install app → Repositories → add
+`https://github.com/chavezheras/DWRCA_micronews`**, then install
+*DWRCA Micronews*. The ghcr package must be **public** (or the Supervisor
+needs a pull secret).
+
+**State layout inside the app** (all under `/data/micronews/`, i.e. host
+`/data/apps/data/dwrca_micronews/micronews/`):
+
+```
+auth/          the WhatsApp session — crown jewel, never in git
+outbox/ sent/ failed/ stale/   the queue and its outcomes
+state.json     sent event keys
+logs/runs.log  audit trail (watcher)
+logs/sender.log, logs/watch.log   loop logs
+```
 
 **Isolation checklist for a bot living on a home network:**
 
-- **Fresh OS install, dedicated user `bot`** (no sudo), nothing personal on
-  the same Pi.
-- **The session file is the crown jewel:** `sender/auth/` *is* the bot
-  number's session — anyone with it can impersonate the RA. Keep it
-  `chmod 700`, owned by `bot`, never copied/backed up anywhere (re-scanning
-  the QR is 30 seconds). Ideally the Pi's SD/eMMC is **full-disk encrypted**
-  so the card can't be pulled and read offline.
-- **Network:** the bot only ever makes *outbound* connections to WhatsApp.
-  `ufw` default-deny inbound; SSH for maintenance from the LAN only (or
-  better, Tailscale, and nothing exposed on the LAN). Optional extra
-  isolation: put the Pi on a guest SSID/VLAN so it can't reach personal
-  devices on the home network at all.
-- **Updates:** OS unattended security upgrades on; Node and npm deps pinned
-  (the sender only restarts when we deploy).
-- **Kill switch:** bot phone → Linked devices → log out the Pi
-  (one tap, works even if the Pi is compromised).
+- **Container isolation:** the app is its own container with its own
+  unprivileged user; the host is HAOS (locked, no shell access by design).
+- **The session file is the crown jewel:** `auth/` *is* the bot number's
+  session — anyone with it can impersonate the RA. It lives only in the
+  app's data dir (host `/data/apps/data/dwrca_micronews/`), never in git,
+  never in the image. HAOS has no full-disk encryption yet; the practical
+  protections are the LAN-only network and the kill switch below.
+  Re-scanning the QR is 30 seconds, so *never* back the session up —
+  a backup of it is a liability, not a convenience.
+- **Network:** the container only makes *outbound* connections to
+  WhatsApp. Port 18765 (pairing page) listens on the LAN only; once
+  paired it just reports "Session ready".
+- **Supply chain:** exact pins + committed lockfile, `npm ci` at build
+  time, tree audited (0 vulns, no lifecycle scripts), image rebuilt only
+  by the maintainer, versioned tags only (no mutable `latest` on the
+  install path).
+- **Updates:** bump `version` in `config.yaml`, build+push the matching
+  image tag, push the repo; the App store shows *Update* and the entry
+  flow re-runs with state intact.
+- **Kill switch:** bot phone → Linked devices → log out the container
+  (one tap, works even if the box is compromised). The sender detects
+  loggedOut, wipes the dead session, and surfaces a fresh QR.
+
+**One-process-at-a-time rule:** only one daemon may hold the session at a
+time (two sockets on one session evict each other — close 440). When
+migrating the session to a new box, start the new daemon and verify the
+resume *before* stopping the old one, then stop the old.
 
 **Other operations:**
 
@@ -312,58 +385,74 @@ for mega skip notices (skip locations matching the estate keyword list).
 
 ## 12. Status & effort
 
-**Done (this week):** sources, tolerant parsing, rules, targeting, send-once
-state, dry-run channel, audit log, config, canary — tested live
+**Done (6 Dec 2026):** sources, tolerant parsing, rules, targeting,
+send-once state, dry-run channel, audit log, config, canary — tested live
 (correctly detected the 12.54pm rubbish completion at Arthur Court,
 parsed the 12 Dec skip list, correctly ignored non-Doddington skips).
-WhatsApp queue path built and tested: events → `outbox/` JSON, group
-resolution, loud warning + retry when no group is configured, stale
-protection, audit lines.
+WhatsApp delivery live-tested: Baileys 7.1.0 (pinned) paired to the RA's
+own dedicated SIM/phone, session persisted, and a test DM sent through
+the full outbox path to the owner's own number (delivered, confirmed).
+Deployment built as a Home Assistant Supervisor app: pinned arm64 image
+published to `ghcr.io/chavezheras/dwrca-micronews:1.0.0`; repo doubles
+as the app repository (§8).
 
-**Remaining (go-live checklist, ~1 h of hands-on time):**
-1. Buy the bot hardware (§7): cheap Android 12+ phone + giffgaff classic
-   PAYG SIM, one ~£10 top-up; register the SIM (photo ID, online, few
-   minutes). Note the bot phone must stay on mobile data, not Wi-Fi.
-2. Set the bot phone's WhatsApp profile name to e.g. "DWRCA RA Info Bot"
-   and a neutral profile picture.
-3. Add the bot number to each Doddington/Rollo group (one-time admin task
-   per group — the group admins do it).
-4. On the Pi: install Node 18+, `apt install chromium`, copy the repo to
-   `/home/bot/DWRCA_micronews`, `cd sender && npm install`.
-5. `npm start` → scan the QR from the bot phone.
-6. `npm run groups` → fill `config.json → groups` with the real group IDs
-   (cross-check the names — a group ID in the wrong slot is the only real
-   misconfiguration risk in this system).
-7. Set `"channel": "whatsapp"` in `config.json`.
-8. Install the systemd units (`ops/`, `sender/`), `systemctl enable
-   dwrca-micronews-watch.timer dwrca-micronews-wa-sender`.
-9. One test message into Arthur Court's group; then it's live.
+**Remaining (go-live checklist, ~30 min of hands-on time):**
+1. ~~Hardware~~ done: giffgaff PAYG SIM in a cheap Android phone,
+   profile name "DWRCA RA Info Bot". Phone stays on **mobile data**
+   (never Wi-Fi in normal operation).
+2. HA on the Pi (192.168.1.64): Settings → Apps → Install app →
+   Repositories → add `https://github.com/chavezheras/DWRCA_micronews`
+   → install *DWRCA Micronews* (leave it stopped).
+3. Copy the session into the app's data dir (one-time, app still
+   stopped):
+   `ssh root@192.168.1.64 'mkdir -p /data/apps/data/dwrca_micronews/micronews/sender'`
+   then `scp -r sender/auth root@192.168.1.64:/data/apps/data/dwrca_micronews/micronews/sender/`
+   The app's next start *resumes* the session — no re-pairing.
+4. Start the app; verify `session ready` in the app's data-dir log
+   (`/data/apps/data/dwrca_micronews/micronews/logs/sender.log`).
+5. Add the bot number to the Arthur Court group (group admins do it);
+   the group JID appears in the sender log + pairing page
+   (`http://192.168.1.64:18765`).
+6. Set the `arthur_court_group` option (App page) to that JID, restart
+   the app — cross-check the JID against the group name in the log (a
+   group ID in the wrong slot is the only real misconfiguration risk).
+7. One test message into the Arthur Court group; then it's live.
 
-**Ongoing:** ~10 min/week.
+**Ongoing:** ~10 min/week (canary in the audit log; app health in HA).
 
 ## File layout
 
 ```
-DWRCA_micronews/
-  watch.py          entry point: python3 watch.py [--no-save|--verbose|--source=…|--channel=…]
-  config.json       blocks (UPRN + group label), groups (target → group ID(s)),
-                    skip keywords, toggles, channel
-  state.json        sent event keys (generated; safe to delete)
-  outbox/           pending queue for the WhatsApp sender (generated)
+DWRCA_micronews/            (this repo; also the Supervisor app repository)
+  repository.yaml     HA app-repo declaration (name, url, maintainer)
+  watch.py            entry point: python3 watch.py [--no-save|--verbose|--source=…|--channel=…]
+  config.json         blocks (UPRN + group label), groups (target → group ID(s)),
+                      skip keywords, toggles, channel (repo default: dry_run)
+  state.json          sent event keys (generated; safe to delete)
+  outbox/             pending queue for the WhatsApp sender (generated)
   sent/ failed/ stale/   outbox outcomes (generated)
-  logs/runs.log     audit trail (generated)
+  logs/runs.log       audit trail (generated)
   service/
-    sources.py      source adapters + registry (property, megaskip)
-    rules.py        Facts → Events (audience tags, send-once keys)
-    messages.py     the wording (house style)
-    channels.py     dry_run channel; whatsapp channel (queues into outbox/)
-    cli.py          orchestration: sources → rules → channel → state
+    sources.py        source adapters + registry (property, megaskip)
+    rules.py          Facts → Events (audience tags, send-once keys)
+    messages.py       the wording (house style)
+    channels.py       dry_run channel; whatsapp channel (queues into outbox/)
+    cli.py            orchestration: sources → rules → channel → state
   sender/
-    index.js        WhatsApp sender daemon (linked device, drains outbox/)
-    package.json    one dependency tree (whatsapp-web.js + qrcode)
-    auth/           the session — crown jewel, chmod 700, never back up
-    dwrca-micronews-wa-sender.service
-  ops/
-    dwrca-micronews-watch.service / dwrca-micronews-watch.timer
-  SPEC.md           this document
+    index.js          WhatsApp sender daemon (Baileys v7 linked device,
+                      drains outbox/; QR page on QR_HTTP_PORT)
+    package.json      pinned tree: @whiskeysockets/baileys 7.1.0 + qrcode
+    package-lock.json committed; `npm ci` at build
+    auth/             the session — crown jewel, never in git, never back up
+    *.service         legacy systemd units — reference only (§8 supersedes)
+  dwrca_micronews/    Supervisor app definition (name = app slug)
+    config.yaml       slug, version, arch aarch64, image, boot, port, options
+    Dockerfile        node:20-bookworm-slim + python3 (stdlib) + tzdata
+    entrypoint.sh     code→/data copy, options→config merge, user drop, loops
+    loop-sender.sh    restart loop around the sender (background)
+    loop-watch.sh     :00/:30 runs of watch.py, 07:30–18:30 (foreground)
+  ops/                legacy systemd units — reference only
+  .dockerignore       build-context hygiene (context = repo root)
+  README.md           quick start + operator runbook
+  SPEC.md             this document
 ```

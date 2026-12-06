@@ -1,0 +1,14 @@
+# Build context is the repo root; keep the context small and clean.
+.git
+sender/node_modules
+sender/auth
+outbox
+sent
+failed
+stale
+logs
+state.json
+service/__pycache__
+**/__pycache__
+*.pyc
+/tmp
